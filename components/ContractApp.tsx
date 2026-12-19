@@ -11,6 +11,7 @@ import {
   type ConsentChoice
 } from "@/lib/types";
 import { buildContractDocx } from "@/lib/buildContractDocx";
+import { parseMonths, withAutoTerm } from "@/lib/contractTerm";
 
 type FieldName = keyof ContractData;
 
@@ -79,22 +80,15 @@ const fieldGroups: Array<{ title: string; fields: FieldDef[] }> = [
   }
 ];
 
-function todayContractDefaults(): Pick<
-  ContractData,
-  "contractYear" | "contractMonth" | "contractDay" | "startYear" | "startMonth" | "startDay"
-> {
+function newContractData(): ContractData {
   const now = new Date();
   const year = String(now.getFullYear());
   const month = String(now.getMonth() + 1);
   const day = String(now.getDate());
-  return {
-    contractYear: year,
-    contractMonth: month,
-    contractDay: day,
-    startYear: year,
-    startMonth: month,
-    startDay: day
-  };
+  return withAutoTerm(
+    { ...defaultContractData, contractYear: year, contractMonth: month, contractDay: day, tripYear: year, startYear: year, startMonth: month, startDay: day },
+    { end: true, duration: true }
+  );
 }
 
 function toNumber(value: string) {
@@ -409,7 +403,7 @@ function LayeredMarks({ settings }: { settings: ContractSettings }) {
 export default function ContractApp() {
   const [contracts, setContracts] = useState<ContractRecord[]>([]);
   const [currentId, setCurrentId] = useState<string | undefined>();
-  const [data, setData] = useState<ContractData>(() => ({ ...defaultContractData, ...todayContractDefaults() }));
+  const [data, setData] = useState<ContractData>(newContractData);
   const [customTitle, setCustomTitle] = useState("");
   const [settings, setSettings] = useState<ContractSettings>(defaultSettings);
   const [search, setSearch] = useState("");
@@ -417,9 +411,17 @@ export default function ContractApp() {
   const [loading, setLoading] = useState(false);
 
   const [totalPriceAuto, setTotalPriceAuto] = useState(true);
+  const [termAuto, setTermAuto] = useState({ end: true, duration: true });
 
   const fallbackTitle = useMemo(() => titleFromData(data), [data]);
   const contractTitle = customTitle.trim() || fallbackTitle;
+
+  // The print dialog names the PDF after the page title.
+  useEffect(() => {
+    document.title = contractTitle;
+  }, [contractTitle]);
+
+  const termInputs: FieldName[] = ["startYear", "startMonth", "startDay", "tripYear", "tripMonth", "tripDay", "duration"];
 
   const priceFields: FieldName[] = ["adultCount", "adultPrice", "childCount", "childPrice", "smallChildCount", "smallChildPrice", "infantCount", "infantPrice", "extraCost"];
 
@@ -429,11 +431,19 @@ export default function ContractApp() {
       setData((current) => ({ ...current, totalPrice: value }));
       return;
     }
+    const auto = { ...termAuto };
+    if (name === "endYear" || name === "endMonth" || name === "endDay") auto.end = false;
+    if (name === "duration") {
+      auto.duration = false;
+      if (parseMonths(value)) auto.end = true;
+    }
+    setTermAuto(auto);
     setData((current) => {
-      const next = { ...current, [name]: value };
+      let next = { ...current, [name]: value };
       if (priceFields.includes(name) && totalPriceAuto) {
         next.totalPrice = computeTotalPrice(next);
       }
+      if (termInputs.includes(name)) next = withAutoTerm(next, auto);
       return next;
     });
   }
@@ -512,8 +522,9 @@ export default function ContractApp() {
   function startNew() {
     setCurrentId(undefined);
     setCustomTitle("");
-    setData({ ...defaultContractData, ...todayContractDefaults() });
+    setData(newContractData());
     setTotalPriceAuto(true);
+    setTermAuto({ end: true, duration: true });
     setStatus("Шинэ гэрээний загвар нээгдлээ.");
   }
 
@@ -522,6 +533,7 @@ export default function ContractApp() {
     setCustomTitle(contract.title);
     setData({ ...defaultContractData, ...contract.data });
     setTotalPriceAuto(false);
+    setTermAuto({ end: false, duration: false });
     setStatus("Хадгалсан гэрээ нээгдлээ.");
   }
 
